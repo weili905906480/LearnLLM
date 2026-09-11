@@ -11,7 +11,7 @@ Qwen3-8B GGUF 本地 Web 服务第一版。
 7. 使用全局锁串行化生成请求，避免 CPU 被多个请求同时打满
 
 运行方式：
-    python resources/happy-llm/source/docs/chapter6/code/qwen3_8b_web_service.py
+    python llama/qwen3_8b_web_service.py
 
 依赖：
     pip install llama-cpp-python fastapi uvicorn
@@ -47,7 +47,7 @@ except Exception:
 
 
 DEFAULT_MODEL_PATH = Path(
-    "resources/happy-llm/source/docs/chapter6/models/"
+    "llama/models/"
     "Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf"
 )
 DEFAULT_HOST = "127.0.0.1"

@@ -2,10 +2,10 @@
 在本机 CPU 上加载本地的 Qwen3-0.6B 模型并做一次简单推理。
 
 使用方式：
-    python resources/happy-llm/source/docs/chapter6/code/qwen3_infer_cpu.py
+    python llama/qwen3_infer_cpu.py
 
 前置步骤：
-    1. 先把 Qwen/Qwen3-0.6B 下载到本地目录：resources/happy-llm/source/docs/chapter7/models/Qwen3-0.6B
+    1. 先把 Qwen/Qwen3-0.6B 下载到本地目录：llama/models/Qwen3-0.6B
     2. 确保当前 Python 环境已经安装 torch 和 transformers
 
 说明：
@@ -20,8 +20,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 # 本地模型目录。
 # 这里不要写成 "Qwen/Qwen3-0.6B"，否则 transformers 会尝试从 Hugging Face 在线下载。
-# 我们先把模型下载到 resources/happy-llm/source/docs/chapter6/models/Qwen3-0.6B，再从这个本地目录加载。
-MODEL_PATH = "resources/happy-llm/source/docs/chapter6/models/Qwen3-0.6B"
+# 我们先把模型下载到 llama/models/Qwen3-0.6B，再从这个本地目录加载。
+MODEL_PATH = "llama/models/Qwen3-0.6B"
 
 
 # CPU 上建议生成短一点，方便快速验证模型是否能正常加载和输出。

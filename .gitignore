@@ -44,3 +44,6 @@ runs/
 
 # Cache directories
 .cache/
+
+# Local models
+llama/models/

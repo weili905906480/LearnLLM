@@ -4,7 +4,7 @@
 运行位置：建议在项目根目录 E:/Project/LLM/LearnLLM 下运行。
 
 运行命令：
-    python resources/happy-llm/source/docs/chapter6/code/qwen3_8b_gguf_infer_cpu.py
+    python llama/qwen3_8b_gguf_infer_cpu.py
 
 依赖说明：
     本脚本使用 llama-cpp-python，它是 llama.cpp 的 Python 绑定。
@@ -20,7 +20,7 @@
     pip install llama-cpp-python
 
 模型文件：
-    resources/happy-llm/source/docs/chapter6/models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf
+    llama/models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf
 
 注意：
     - Qwen3-8B Q4_K_M 文件约 4.68GB，你的 32GB 内存可以尝试 CPU 推理。
@@ -36,7 +36,7 @@ from pathlib import Path
 # GGUF 模型的本地路径。
 # 这里使用项目根目录下的相对路径；如果你从其他目录运行脚本，可以改成绝对路径。
 MODEL_PATH = Path(
-    "resources/happy-llm/source/docs/chapter6/models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf"
+    "llama/models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf"
 )
 
 
