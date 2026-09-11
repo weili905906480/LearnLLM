@@ -360,11 +360,20 @@ def calculate_rewards(prompts, completions, gt_batch, tools_batch, num_gen, rewa
     │   重复惩罚  ：-rep_penalty(最终回答)                                       │
     └─────────────────────────────────────────────────────────────────────────┘
 
-    例（有工具调用，gt=["28°C"]，num_gen=4，即 idx=0 是 prompt0 的第 0 条生成）：
+    例 1（有工具调用，gt=["28°C"]，num_gen=4，即 idx=0 是 prompt0 的第 0 条生成）：
         模型调用 get_current_weather(北京) → 工具返回 28°C → 模型回答"北京28°C，晴"
         - 合法调用数 valid_call_count=1，len(gt)=1 → tool_gap=0 → +0.5
         - 最终回答 "北京28°C，晴" 命中 GT "28°C" → +2.5 * (1/1) = +2.5
         - 未完成=False，无重复 → 最终 reward ≈ +3.0（clip 到上限）
+
+    例 2（无工具调用，同 prompt 的另一条生成，num_gen=2）：
+        模型不调工具，直接回答 "不知道。"（4 个字符）
+        - 标签扣分 0（无 <tool_call> 标签）
+        - 长度分：len("不知道。")=4 < 5 → -0.5
+        - 无 </think> → 思考分整体跳过；reward_model=None → RM 分跳过
+        - rep_penalty("不知道。")：分词仅 2 个 < n=3 → 0.0
+        - 最终 reward = -0.5（clip 后仍 -0.5）
+        两条生成 rewards=[3.0, -0.5]，组内标准化后 advantage ≈ [+1.0, -1.0]（见 rl_train_epoch 阶段 7）。
     """
     rewards = torch.zeros(len(completions), device=device)
     for idx, response in enumerate(completions):
@@ -412,11 +421,18 @@ def calculate_rewards(prompts, completions, gt_batch, tools_batch, num_gen, rewa
                 check = CHECK_ARGS.get(name)
                 valid_call_count += int(bool(name in valid_names and check and check(raw)))
             # tool_gap 综合两个维度：合法调用数与 GT 数的差 + 非法调用数（惩罚乱调/参数错误）
+            # 例：gt=["28°C"]（len=1），模型 1 次合法调用 get_current_weather → valid_call_count=1
+            #     tool_gap = |1-1| + max(0, 1-1) = 0 → +0.5（完美对齐）
+            #     若漏传 location 参数（非法调用）→ valid_call_count=0
+            #     tool_gap = |0-1| + max(0, 1-0) = 1+1 = 2 → -0.5*2 = -1.0（乱调被重罚）
             tool_gap = abs(valid_call_count - len(gt)) + max(0, len(tool_calls) - valid_call_count)  # tool数差值
             reward += 0.5 if tool_gap == 0 else -0.5 * tool_gap  # tool对齐分
 
             # final_text：工具执行完之后的「最终回答」，取最后一个 </tool_call> 之后的内容
+            # 例：answer="北京今天28°C，晴，湿度65%，适合跑步。" 无 </tool_call> → final_text=answer 本身
             final_text = "" if unfinished else (answer.split('</tool_call>')[-1] if '</tool_call>' in answer else answer)
+            # GT 命中：validate_gt_in_text(final_text, ["28°C"]) 提取数字 [28.0,65.0]，
+            # "28°c" in final_text.lower() → True → verified={"28°C"} → +2.5*1/1=+2.5
             verified = validate_gt_in_text(final_text, gt) if gt else set()
             if gt: reward += 2.5 * len(verified) / len(gt)  # GT分
             if unfinished: reward -= 0.5  # 未完成扣分
@@ -454,6 +470,7 @@ def rl_train_epoch(epoch, loader, iters, rollout_engine, ref_model, reward_model
         packed_samples = []
         for p, r, m, old_lp in zip(prompt_ids_batch, response_ids_batch, response_masks_batch, response_old_logps_batch):
             # ids    : prompt 部分(全 0 mask) + response 部分(模型生成=1 / 工具观察=0)
+            #          工具观察是 execute_tool 的返回值，环境给的、不算模型生成，所以 mask=0、不参与 loss
             # old_lp : 只有 response 位置有旧 logprob，prompt 位置补 0.0（且长度比序列少 1，因为 logprob 是"预测下一个 token"）
             ids = p + r
             mask = [0] * len(p) + m
@@ -488,6 +505,9 @@ def rl_train_epoch(epoch, loader, iters, rollout_engine, ref_model, reward_model
         #   logits   = model(input_ids)[:, :-1, :]          形状 [B, L-1, vocab]（去掉最后一个位置的 logits）
         #   targets  = input_ids[:, 1:]                     形状 [B, L-1]（去掉第一个位置的 token）
         # 于是 per_token_logps[i, t] = log π_θ( input_ids[i, t+1] | input_ids[i, :t+1] )
+        # 例（L=4，input_ids=[101,102,201,202]，101/102 是 prompt，201/202 是模型生成）：
+        #   logits[:, :-1] 对应预测位置 0,1,2，分别预测 102、201、202
+        #   per_token_logps = [logπ(102), logπ(201), logπ(202)]，只有后两个（生成段）参与 loss
         model_unwrapped = model.module if isinstance(model, DistributedDataParallel) else model
         with autocast_ctx:
             res = model_unwrapped(input_ids, attention_mask=full_mask)
@@ -500,6 +520,8 @@ def rl_train_epoch(epoch, loader, iters, rollout_engine, ref_model, reward_model
             ref_per_token_logps = compute_per_token_logps(ref_model, input_ids, input_ids.size(1) - 1, attention_mask=full_mask)
 
         # ---------- 6. Completion mask：只对「模型生成且 EOS 之前」的 token 算 loss ----------
+        # full_response_masks 取值含义（agent 版有三档，普通 GRPO 只有「生成/pad」两档）：
+        #   0 = prompt 内部 / 工具观察 / pad（不参与 loss），1 = 模型生成（参与 loss）
         # full_response_masks[:, 1:] 错位对齐到「预测位置」（与 logps 的 [B, L-1] 对齐）
         completion_mask = full_response_masks[:, 1:]
         # is_eos：在「模型生成的 token」里标记出 EOS 的位置
@@ -554,6 +576,9 @@ def rl_train_epoch(epoch, loader, iters, rollout_engine, ref_model, reward_model
         # ratio = exp(log π_θ - log π_old) = π_θ / π_old：当前策略相对采样时策略的重要性采样比
         # 用于校正「rollout 是用旧策略采的、现在用新策略更新」带来的分布偏移
         ratio = torch.exp(per_token_logps - old_per_token_logps)
+        # 例（某 token：old=-0.60，π_θ=-0.55，π_ref=-0.50）：
+        #   ratio = exp(-0.55 - (-0.60)) = exp(0.05) ≈ 1.051（新策略比旧策略更"喜欢"该 token）
+        #   kl_div = -0.50 - (-0.55) = 0.05 → per_token_kl = exp(0.05)-0.05-1 ≈ 0.0013
         if args.loss_type == "cispo":
             # CISPO：直接用 ratio 加权「log 概率」本身（而非加权 ratio），且 ratio 只做上界裁剪。
             # per_token_loss = -(clamped_ratio * A * log π_θ  -  β * KL)
@@ -569,6 +594,10 @@ def rl_train_epoch(epoch, loader, iters, rollout_engine, ref_model, reward_model
             per_token_loss = -(torch.min(per_token_loss1, per_token_loss2) - args.beta * per_token_kl)
         # ---------- 9. 聚合 loss：每个样本的 token 级 loss 求和 / 有效 token 数（平均），再对 batch 求均值 ----------
         # 注意：只用 completion_mask 覆盖的「模型生成且 EOS 前」的 token 参与 loss
+        # 例（好样本 A=+1 的 per_token_loss 全正、坏样本 A=-1 全负）：
+        #   好样本 Σ=+5.462 ÷ 10 个有效 token = +0.546；坏样本 Σ=-2.071 ÷ 3 = -0.690
+        #   policy_loss = (+0.546 + (-0.690)) / 2 ≈ -0.072
+        #   正负混合是正常的：loss 只是梯度信号的总载体，backward 后好样本 logπ 被拉高、坏样本被压低
         policy_loss = (((per_token_loss * completion_mask).sum(dim=1)[valid_rows] / token_counts[valid_rows].clamp(min=1)).mean()
                        if valid_rows.any() else per_token_loss.sum() * 0.0)
         # 加上 MoE 辅助损失，再除以梯度累积步数（配合后面的累积更新）

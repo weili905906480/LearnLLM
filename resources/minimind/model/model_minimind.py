@@ -110,27 +110,111 @@ class RMSNorm(torch.nn.Module):
         return (self.weight * self.norm(x.float())).type_as(x)
 
 def precompute_freqs_cis(dim: int, end: int = int(32 * 1024), rope_base: float = 1e6, rope_scaling: dict = None):
+    """
+    RoPE 旋转位置编码：预计算 cos/sin 查表（模型初始化时只调用一次）。
+
+    核心思想：对第 m 个位置的向量，把它的每一对维度 (x_i, x_{i+dim/2}) 做角度为 m·θ_i 的二维旋转，
+    逆频率 θ_i = base^(-2i/dim)。旋转角只取决于「位置 m」和「维度对 i」，与 token 内容无关，
+    所以可一次性把「所有位置 × 所有频率」的 cos/sin 算好存成表，前向时按位置切片查表、不重算。
+
+    流程（默认配置 dim=head_dim=96、base=rope_theta=1e6、end=max_position_embeddings=32768）：
+        第 1 步  逆频率：freqs = base^(-2i/dim)，形状 [dim/2=48]
+        第 3 步  位置索引：t = [0,1,...,32767]，形状 [32768]
+        第 4 步  外积：freqs[m,i] = m·θ_i（旋转角），形状 [32768, 48]
+        第 5 步  cos/sin：取 cos/sin 并复制一份成 [32768, 96]
+                复制的原因：这里用「半分割配对」(x_i ↔ x_{i+48})，每对共用一个 θ_i，
+                所以 cos 第 i 位与第 i+48 位必须相同，把 48 维复制成 96 维即可。
+
+    具体数值（玩具配置 dim=4、base=10000，便于手算；真实配置公式完全同构）：
+        freqs = [1.0, 0.01]                       （θ0=1.0 转得快，θ1=0.01 转得慢）
+        位置 1 的旋转角 = [1×1.0, 1×0.01] = [1.0, 0.01]
+        freqs_cos[1] = [cos1.0, cos0.01, cos1.0, cos0.01] = [0.540, 1.000, 0.540, 1.000]
+        freqs_sin[1] = [sin1.0, sin0.01, sin1.0, sin0.01] = [0.841, 0.010, 0.841, 0.010]
+
+    返回：freqs_cos / freqs_sin，形状均为 [end, dim]（如 [32768, 96]）。
+    在 MiniMindModel.__init__ 里被 register_buffer(persistent=False) 注册，不存进 checkpoint。
+    """
+    # ---- 第 1 步：计算逆频率 θ_i = base^(-2i/dim)，i=0..dim/2-1，共 dim/2 个 ----
+    #   torch.arange(0, dim, 2)       : [0, 2, 4, ..., dim-2]，步长 2（每对维度只取一个索引）
+    #   [: (dim // 2)]                : 取前 dim/2 个（默认 dim=96 时正好就是全部 48 个）
+    #   .float() / dim                : 指数归一化到 [0, 1)，如 [0, 2/96, 4/96, ...]
+    #   rope_base ** (...)            : base 的幂，base=1e6 时 = 10^(6·2i/dim)
+    #   1.0 / (...)                   : 取倒数得到逆频率（i 越小频率越大、转得越快）
+    #   例如 dim=4、base=10000：arange=[0,2] → /4=[0,0.5] → 10000^=[1,100] → 1/=[1.0, 0.01]
+    #   行末的 1.0 是 attn_factor 默认值，只有走 YaRN 外推时才可能被改成 <1 来整体缩放 cos/sin。
     freqs, attn_factor = 1.0 / (rope_base ** (torch.arange(0, dim, 2)[: (dim // 2)].float() / dim)), 1.0
+    # ---- 第 2 步（可选）：YaRN 长度外推，默认 rope_scaling=None 整块跳过 ----
+    #   YaRN 公式：f'(i) = f(i)·((1-γ) + γ/s)，γ∈[0,1] 是线性 ramp。
+    #   当推理长度超过训练窗口时启用：只压缩低频维度（×1/factor），保留高频维度，实现长度外推。
     if rope_scaling is not None: # YaRN: f'(i) = f(i)((1-γ) + γ/s), where γ∈[0,1] is linear ramp
+        # 读取 YaRN 超参：原训练长度、外推倍数、高低频边界系数、注意力熵修正系数
         orig_max, factor, beta_fast, beta_slow, attn_factor = (
             rope_scaling.get("original_max_position_embeddings", 2048), rope_scaling.get("factor", 16),
             rope_scaling.get("beta_fast", 32.0), rope_scaling.get("beta_slow", 1.0), rope_scaling.get("attention_factor", 1.0)
         )
+        # 只有目标长度 end 超过原训练长度 orig_max 时才做缩放，否则保持原样
         if end / orig_max > 1.0:
+            # inv_dim(b)：反函数，把「波长 b」映射回「维度索引 i」，用于定位 ramp 区间边界
             inv_dim = lambda b: (dim * math.log(orig_max / (b * 2 * math.pi))) / (2 * math.log(rope_base))
+            # low/high：需要线性过渡的维度区间 [low, high]（beta_fast 定高频侧，beta_slow 定低频侧）
             low, high = max(math.floor(inv_dim(beta_fast)), 0), min(math.ceil(inv_dim(beta_slow)), dim // 2 - 1)
+            # ramp：在 [low, high] 内把 γ 从 0 线性升到 1，区间外 clamp 到 0/1
             ramp = torch.clamp((torch.arange(dim // 2, device=freqs.device).float() - low) / max(high - low, 0.001), 0, 1)
+            # YaRN 插值：高频维度（ramp=0）频率不变（×1），低频维度（ramp=1）频率压缩（×1/factor），中间线性过渡
             freqs = freqs * (1 - ramp + ramp / factor)
+    # ---- 第 3 步：位置索引 t = [0, 1, 2, ..., end-1]，共 end 个位置 ----
     t = torch.arange(end, device=freqs.device)
+    # ---- 第 4 步：外积得到旋转角矩阵 freqs[m, i] = m · θ_i，形状 [end, dim/2] ----
+    #   例如 freqs[1] = 1 × [1.0, 0.01] = [1.0, 0.01]（位置 1 的两个旋转角）
     freqs = torch.outer(t, freqs).float()
+    # ---- 第 5 步：取 cos/sin，并复制一份从 [end, dim/2] 展开成 [end, dim] ----
+    #   torch.cat([cos, cos], dim=-1)：把 48 维复制成 96 维。
+    #   因为「半分割配对」(x_i ↔ x_{i+48}) 每对共用同一个 θ_i，前后两半的 cos/sin 必须相同。
+    #   * attn_factor：默认 1.0 无影响；YaRN 模式下 <1，用来整体缩放 cos/sin 修正注意力熵。
     freqs_cos = torch.cat([torch.cos(freqs), torch.cos(freqs)], dim=-1) * attn_factor
     freqs_sin = torch.cat([torch.sin(freqs), torch.sin(freqs)], dim=-1) * attn_factor
     return freqs_cos, freqs_sin
 
 def apply_rotary_pos_emb(q, k, cos, sin, unsqueeze_dim=1):
-    def rotate_half(x): return torch.cat((-x[..., x.shape[-1] // 2:], x[..., : x.shape[-1] // 2]), dim=-1)
+    """
+    把预计算好的 cos/sin 旋转作用到 Q、K 上（V 不参与）。
+
+    数学：对每个 head 的向量，把它的每一对维度 (a, b) = (x_i, x_{i+dim/2}) 做二维旋转：
+        a' = a·cosθ - b·sinθ
+        b' = a·sinθ + b·cosθ
+
+    向量化技巧（rotate_half）：旋转矩阵 R(θ) 可分解为
+        R(θ) = cosθ·I + sinθ·J，其中 J = [[0,-1],[1,0]] 是「逆时针旋转 90°」的矩阵。
+    而 J 作用在 (a,b) 上就是 (a,b) → (-b,a)，即「后半段取负 + 前后对调」——这正是 rotate_half。
+    于是完整旋转可写成 q*cos + rotate_half(q)*sin（详见 rotate_half 内部注释）。
+
+    形状与广播：q/k 为 [B, S, heads, head_dim]，cos/sin 为 [S, head_dim]；
+    cos.unsqueeze(1) 变 [S, 1, head_dim]，广播到 B、heads 两个维度，即同一位置的所有头用同一套旋转角。
+
+    具体数值（承接 precompute_freqs_cis 的玩具例子 dim=4，q=[1,2,3,4]，位置 1）：
+        cos              = [0.540, 1.000, 0.540, 1.000]
+        sin              = [0.841, 0.010, 0.841, 0.010]
+        rotate_half(q)   = [-3, -4, 1, 2]
+        q*cos            = [0.540, 2.000, 1.620, 4.000]
+        rotate_half(q)*sin = [-2.523, -0.040, 0.841, 0.020]
+        相加             = [-1.983, 1.960, 2.461, 4.020]
+    """
+    def rotate_half(x):
+        # 对最后一维做「旋转 90°」：后半段取负、前半段原样，再前后对调。
+        #   数学上 J·x = (a,b)→(-b,a)，即复平面乘以虚数单位 i（旋转 90°）。
+        #   配合 q*cos + rotate_half(q)*sin，正好实现 R(θ)=cosθ·I+sinθ·J 的完整旋转。
+        #   为什么是「后半段」取负：因为配对方式是半分割 (x_i ↔ x_{i+dim/2})，前半是实部 a、后半是虚部 b，
+        #   乘以 i 就是把虚部 b 取负放到前面、实部 a 放到后面。
+        # 例：x=[1,2,3,4]（dim=4）→ 后半段 x[2:]=[3,4] 取负 =[-3,-4]，前半段 x[:2]=[1,2]
+        #     cat([-3,-4], [1,2]) = [-3,-4,1,2]
+        return torch.cat((-x[..., x.shape[-1] // 2:], x[..., : x.shape[-1] // 2]), dim=-1)
+    # Q 的旋转：q*cos 实现 cosθ·I 项，rotate_half(q)*sin 实现 sinθ·J 项，相加即完整旋转。
+    #   cos.unsqueeze(1)：[S, head_dim] -> [S, 1, head_dim]，广播到 q 的 [B, S, heads, head_dim]。
+    #   .to(q.dtype)：cos/sin 是预计算的 float32 buffer，转回 q 的原始 dtype（如 bf16）保持类型一致。
     q_embed = ((q * cos.unsqueeze(unsqueeze_dim)) + (rotate_half(q) * sin.unsqueeze(unsqueeze_dim))).to(q.dtype)
+    # K 的旋转：与 Q 完全同构，只是把 q 换成 k。
     k_embed = ((k * cos.unsqueeze(unsqueeze_dim)) + (rotate_half(k) * sin.unsqueeze(unsqueeze_dim))).to(k.dtype)
+    # 只旋转 Q、K，不旋转 V：RoPE 只给「注意力打分 Q·Kᵀ」注入相对位置信息，V 携带的是内容信息。
     return q_embed, k_embed
 
 def repeat_kv(x: torch.Tensor, n_rep: int) -> torch.Tensor:
