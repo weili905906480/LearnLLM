@@ -1,0 +1,302 @@
+[
+  {
+    "text": "第一部分：理论篇",
+    "items": [
+      {
+        "text": "第 1 章：NLP 简介",
+        "items": [
+          {
+            "text": "NLP 概述",
+            "link": "/chapter1/01_nlp_intro"
+          },
+          {
+            "text": "环境准备",
+            "link": "/chapter1/02_preparation"
+          }
+        ]
+      },
+      {
+        "text": "第 2 章：文本表示与词向量",
+        "items": [
+          {
+            "text": "初级分词技术",
+            "link": "/chapter2/03_tokenization"
+          },
+          {
+            "text": "词向量表示",
+            "link": "/chapter2/04_word_vector"
+          },
+          {
+            "text": "从主题模型到 Word2Vec",
+            "link": "/chapter2/05_Word2Vec"
+          },
+          {
+            "text": "基于 Gensim 的词向量实战",
+            "link": "/chapter2/06_gensim"
+          }
+        ]
+      },
+      {
+        "text": "第 3 章：循环神经网络",
+        "items": [
+          {
+            "text": "循环神经网络",
+            "link": "/chapter3/08_RNN"
+          },
+          {
+            "text": "LSTM 与 GRU",
+            "link": "/chapter3/09_LSTM&GRU"
+          }
+        ]
+      },
+      {
+        "text": "第 4 章：注意力机制与 Transformer",
+        "items": [
+          {
+            "text": "Seq2Seq 架构",
+            "link": "/chapter4/10_seq2seq"
+          },
+          {
+            "text": "注意力机制",
+            "link": "/chapter4/11_attention"
+          },
+          {
+            "text": "深入解析 Transformer",
+            "link": "/chapter4/12_transformer"
+          }
+        ]
+      },
+      {
+        "text": "第 5 章：预训练模型",
+        "items": [
+          {
+            "text": "BERT 结构及应用",
+            "link": "/chapter5/13_Bert"
+          },
+          {
+            "text": "GPT 结构及应用",
+            "link": "/chapter5/14_GPT"
+          },
+          {
+            "text": "T5 结构及应用",
+            "link": "/chapter5/15_T5"
+          },
+          {
+            "text": "Hugging Face 生态与核心库",
+            "link": "/chapter5/16_HuggingFace"
+          }
+        ]
+      },
+      {
+        "text": "第 6 章：深入大模型架构",
+        "items": [
+          {
+            "text": "手搓一个大模型",
+            "link": "/chapter6/17_handcraft_llama2"
+          },
+          {
+            "text": "MoE 架构解析",
+            "link": "/chapter6/18_MoE"
+          },
+          {
+            "text": "手撕大模型生成策略",
+            "link": "/chapter6/19_text_generation"
+          },
+          {
+            "text": "上下文学习与提示词技术",
+            "link": "/chapter6/20_in_context_learning"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "text": "第二部分：实战篇",
+    "items": [
+      {
+        "text": "第 1 章：文本分类",
+        "items": [
+          {
+            "text": "文本分类简单实现",
+            "link": "/chapter7/01_text_classification"
+          },
+          {
+            "text": "基于 LSTM 的文本分类",
+            "link": "/chapter7/02_lstm_text_classification"
+          },
+          {
+            "text": "微调 BERT 模型进行文本分类",
+            "link": "/chapter7/03_bert_text_classification"
+          }
+        ]
+      },
+      {
+        "text": "第 2 章：命名实体识别",
+        "items": [
+          {
+            "text": "命名实体识别概要",
+            "link": "/chapter8/01_named_entity_recognition"
+          },
+          {
+            "text": "NER 项目的数据处理",
+            "link": "/chapter8/02_data_processing"
+          },
+          {
+            "text": "模型构建、训练与推理",
+            "link": "/chapter8/03_model_building_and_training"
+          },
+          {
+            "text": "模型的推理与优化",
+            "link": "/chapter8/04_evaluation_and_prediction"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "text": "第三部分：微调量化篇",
+    "items": [
+      {
+        "text": "第 1 章：参数高效微调",
+        "items": [
+          {
+            "text": "PEFT 技术综述",
+            "link": "/chapter11/01_PEFT"
+          },
+          {
+            "text": "LoRA 方法详解",
+            "link": "/chapter11/02_lora"
+          },
+          {
+            "text": "基于 peft 库的 LoRA 实战",
+            "link": "/chapter11/03_peft_lora"
+          },
+          {
+            "text": "Qwen2.5 微调私有数据",
+            "link": "/chapter11/04_qwen2.5_qlora"
+          }
+        ]
+      },
+      {
+        "text": "第 2 章：高级微调技术",
+        "items": [
+          {
+            "text": "RLHF 技术详解",
+            "link": "/chapter12/01_RLHF"
+          },
+          {
+            "text": "LLaMA-Factory RLHF（DPO）实战",
+            "link": "/chapter12/02_llama_factory"
+          }
+        ]
+      },
+      {
+        "text": "第 3 章：大模型训练与量化",
+        "items": [
+          {
+            "text": "模型量化实战",
+            "link": "/chapter13/01_quantization"
+          },
+          {
+            "text": "Deepspeed 框架介绍",
+            "link": "/chapter13/02_deepspeed"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "text": "第四部分：应用部署篇",
+    "items": [
+      {
+        "text": "第 1 章：模型服务部署",
+        "items": [
+          {
+            "text": "FastAPI 模型部署实战",
+            "link": "/chapter14/01_fastapi"
+          },
+          {
+            "text": "云服务器模型部署实战",
+            "link": "/chapter14/02_uv_linux"
+          },
+          {
+            "text": "使用 Docker Compose 部署模型服务",
+            "link": "/chapter14/03_docker_deploy"
+          }
+        ]
+      },
+      {
+        "text": "第 2 章：自动化与性能优化",
+        "items": [
+          {
+            "text": "Git 与 GitHub 版本控制基础",
+            "link": "/chapter15/01_Git"
+          },
+          {
+            "text": "搭建 Jenkins CI/CD 自动化部署流水线",
+            "link": "/chapter15/02_Jenkins"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "text": "第五部分：大模型安全",
+    "items": [
+      {
+        "text": "第 1 章：安全全景与威胁建模",
+        "items": [
+          {
+            "text": "大模型安全总览",
+            "link": "/chapter16/01_LLM_safety_overview"
+          },
+          {
+            "text": "威胁建模及风险分析",
+            "link": "/chapter16/02_threat_modeling_analysis"
+          }
+        ]
+      },
+      {
+        "text": "第 2 章：安全工程：对齐与架构设计"
+      }
+    ]
+  },
+  {
+    "text": "第六部分：多模态前沿",
+    "items": [
+      {
+        "text": "第 1 章：认识多模态边界",
+        "items": [
+          {
+            "text": "多模态全景概述",
+            "link": "/chapter19/01_multimodal_definition"
+          },
+          {
+            "text": "图文多模态",
+            "link": "/chapter19/02_ViT_CLIP"
+          }
+        ]
+      },
+      {
+        "text": "第 2 章：视觉问答",
+        "items": [
+          {
+            "text": "BLIP-2 与 LLaVA",
+            "link": "/chapter20/01_blip2_llava"
+          },
+          {
+            "text": "原生统一架构",
+            "link": "/chapter20/02_native_unified"
+          },
+          {
+            "text": "从 0 训练简化版 Omni 模型",
+            "link": "/chapter20/03_simplified_omni"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "text": "Extra-chapter 精选"
+  }
+]

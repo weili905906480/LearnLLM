@@ -1,0 +1,19 @@
+{
+  "name": "learnllm-vitepress",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev --host 127.0.0.1",
+    "build": "vitepress build",
+    "preview": "vitepress preview --host 127.0.0.1"
+  },
+  "devDependencies": {
+    "markdown-it-footnote": "latest",
+    "markdown-it-mathjax3": "^4.3.2",
+    "vitepress": "latest"
+  },
+  "overrides": {
+    "vite": "6.4.6",
+    "esbuild": "0.25.12"
+  }
+}
